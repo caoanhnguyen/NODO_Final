@@ -131,7 +131,7 @@ public class CategoryServiceImpl implements CategoryService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Throwable.class)
     public CategoryDetailResDTO updateCategory(Long id, UpdateCategoryReqDTO dto, List<MultipartFile> files, List<Long> deleteIds) {
         Category category = categoryRepository.findByIdAndStatus(id, Status.ACTIVE)
                 .orElseThrow(() -> new ResourceNotFoundException("category.notfound"));

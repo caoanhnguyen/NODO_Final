@@ -96,7 +96,7 @@ public class ProductServiceImpl implements ProductService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Throwable.class)
     public ProductResponseDTO updateProduct(Long id, UpdateProductReqDTO dto, List<MultipartFile> files) {
 
         // Kiểm tra product có tồn tại không

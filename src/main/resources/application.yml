@@ -10,7 +10,7 @@ spring:
   application:
     name: NODO_Final
   datasource:
-    url: jdbc:mariadb://210.211.101.27:5019/NODO_Final_CA
+    url: jdbc:mariadb://210.211.101.27:5019/NODO_Final_CA?allowMultiQueries=true
     username: root
     password: quiPIgINaBLe
     driver-class-name: org.mariadb.jdbc.Driver

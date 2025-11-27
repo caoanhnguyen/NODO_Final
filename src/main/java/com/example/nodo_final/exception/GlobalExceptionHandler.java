@@ -2,9 +2,13 @@ package com.example.nodo_final.exception;
 
 import com.example.nodo_final.dto.response.ErrorResponse;
 import jakarta.validation.ConstraintViolationException;
+import org.hibernate.exception.GenericJDBCException;
 import org.hibernate.query.SemanticException;
 import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.ObjectError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -17,14 +21,14 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import java.sql.SQLException;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-import static org.springframework.http.HttpStatus.CONFLICT;
-import static org.springframework.http.HttpStatus.NOT_FOUND;
+import static org.springframework.http.HttpStatus.*;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -36,7 +40,7 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    @ResponseStatus(BAD_REQUEST)
     public ErrorResponse handleTypeMismatch(
             MethodArgumentTypeMismatchException ex,
             WebRequest request,
@@ -50,7 +54,7 @@ public class GlobalExceptionHandler {
 
         return ErrorResponse.builder()
                 .timestamp(new Date())
-                .status(HttpStatus.BAD_REQUEST.value())
+                .status(BAD_REQUEST.value())
                 .path(request.getDescription(false).replace("uri=", ""))
                 .error("Invalid Parameter Type")
                 .message(message)
@@ -58,7 +62,7 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    @ResponseStatus(BAD_REQUEST)
     public ErrorResponse handleMethodArgumentNotValid(MethodArgumentNotValidException ex, WebRequest request, Locale locale) {
 
         Map<String, String> errors = new HashMap<>();
@@ -76,7 +80,7 @@ public class GlobalExceptionHandler {
 
         return ErrorResponse.builder()
                 .timestamp(new Date())
-                .status(HttpStatus.BAD_REQUEST.value())
+                .status(BAD_REQUEST.value())
                 .path(request.getDescription(false).replace("uri=", ""))
                 .error(messageSource.getMessage("error.invalid.payload", null, "Invalid Payload", locale))
                 .message(errorMessage)
@@ -87,7 +91,7 @@ public class GlobalExceptionHandler {
      * Xử lý lỗi validation cho @PathVariable và @RequestParam (ví dụ @NotBlank @PathVariable String maHS).
      */
     @ExceptionHandler(ConstraintViolationException.class)
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    @ResponseStatus(BAD_REQUEST)
     public ErrorResponse handleConstraintViolation(ConstraintViolationException ex, WebRequest request, Locale locale) {
 
         String errorMessage = ex.getConstraintViolations().stream()
@@ -100,7 +104,7 @@ public class GlobalExceptionHandler {
 
         return ErrorResponse.builder()
                 .timestamp(new Date())
-                .status(HttpStatus.BAD_REQUEST.value())
+                .status(BAD_REQUEST.value())
                 .path(request.getDescription(false).replace("uri=", ""))
                 .error(messageSource.getMessage("error.invalid.parameter", null, "Invalid Parameter", locale))
                 .message(errorMessage)
@@ -111,7 +115,7 @@ public class GlobalExceptionHandler {
      * Xử lý lỗi thiếu @RequestParam.
      */
     @ExceptionHandler(MissingServletRequestParameterException.class)
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    @ResponseStatus(BAD_REQUEST)
     public ErrorResponse handleMissingRequestParam(MissingServletRequestParameterException ex, WebRequest request, Locale locale) {
 
         String defaultMsg = ex.getParameterName() + " is missing";
@@ -119,7 +123,7 @@ public class GlobalExceptionHandler {
 
         return ErrorResponse.builder()
                 .timestamp(new Date())
-                .status(HttpStatus.BAD_REQUEST.value())
+                .status(BAD_REQUEST.value())
                 .path(request.getDescription(false).replace("uri=", ""))
                 .error(messageSource.getMessage("error.invalid.parameter", null, "Invalid Parameter", locale))
                 .message(errorMessage)
@@ -127,7 +131,7 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(HandlerMethodValidationException.class)
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    @ResponseStatus(BAD_REQUEST)
     public ErrorResponse handleHandlerMethodValidation(HandlerMethodValidationException ex, WebRequest request, Locale locale) {
         // Lấy tất cả ConstraintViolation từ tất cả ParameterValidationResult
         String errorMessage = ex.getAllErrors().stream()
@@ -151,7 +155,7 @@ public class GlobalExceptionHandler {
 
         return ErrorResponse.builder()
                 .timestamp(new Date())
-                .status(HttpStatus.BAD_REQUEST.value())
+                .status(BAD_REQUEST.value())
                 .path(request.getDescription(false).replace("uri=", ""))
                 .error(messageSource.getMessage("error.invalid.payload", null, "Invalid Payload", locale))
                 .message(errorMessage)
@@ -228,6 +232,78 @@ public class GlobalExceptionHandler {
                 .message(ex.getMessage())
                 .build();
     }
+
+    @ExceptionHandler({GenericJDBCException.class, DataAccessException.class})
+    public ResponseEntity<?> handleGenericJDBCException(Exception ex, WebRequest request) {
+
+        String errorCode = "common.error"; // Mã lỗi mặc định nếu không tìm thấy nguyên nhân
+
+        // 1. Đào sâu tìm SQLException (Đoạn code "Mũi khoan" hôm qua)
+        Throwable cause = ex;
+        while (cause != null) {
+            if (cause instanceof SQLException) {
+                errorCode = cause.getMessage(); // Lấy được "error.category.code_exists"
+                break;
+            }
+            if (cause.getCause() != null && cause.getCause() != cause) {
+                cause = cause.getCause();
+            } else {
+                break;
+            }
+        }
+
+        // 2. Làm sạch mã lỗi (Bỏ conn=...)
+        if (errorCode != null && errorCode.contains("(conn=")) {
+            try {
+                errorCode = errorCode.substring(errorCode.indexOf(")") + 1).trim();
+            } catch (Exception e) {}
+        }
+
+        HttpStatus status = HttpStatus.INTERNAL_SERVER_ERROR; // Mặc định là 500 nếu lỗi lạ
+
+        if (errorCode != null) {
+            if (errorCode.contains("notfound")) {
+                status = HttpStatus.NOT_FOUND; // 404
+            }
+            else if (errorCode.contains("exists") || errorCode.contains("duplicate")) {
+                status = HttpStatus.CONFLICT; // 409
+            }
+            else if (errorCode.contains("required") || errorCode.contains("invalid") || errorCode.contains("format")) {
+                status = HttpStatus.BAD_REQUEST; // 400
+            }
+            // Các mã lỗi custom mà bro quy ước trong SP
+            else if (errorCode.startsWith("error.")) {
+                status = HttpStatus.BAD_REQUEST; // Các lỗi nghiệp vụ chung chung cho là 400
+            }
+        }
+
+        // 3. DỊCH NGÔN NGỮ (Magic ở đây)
+        // Lấy Locale hiện tại từ Header 'Accept-Language' mà Client gửi lên
+        String localizedMessage;
+        try {
+            localizedMessage = messageSource.getMessage(
+                    errorCode,          // Key (VD: error.category.code_exists)
+                    null,               // Params (nếu có truyền tham số động)
+                    LocaleContextHolder.getLocale() // Locale hiện tại (vi hoặc en)
+            );
+        } catch (Exception e) {
+            // Nếu DB trả về mã lạ chưa định nghĩa trong file properties -> Dùng chính mã đó luôn
+            localizedMessage = errorCode;
+        }
+
+        ErrorResponse errorResponse = ErrorResponse.builder()
+                .timestamp(new Date())
+                .status(status.value())
+                .path(request.getDescription(false).replace("uri=", ""))
+                .error(status.getReasonPhrase())
+                .message(localizedMessage)
+                .build();
+
+        return ResponseEntity
+                .status(status)
+                .body(errorResponse);
+    }
+
 
     // Xử lý tất cả các ngoại lệ khác
     @ExceptionHandler(Exception.class)
